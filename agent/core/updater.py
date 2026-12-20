@@ -42,8 +42,10 @@ def check_for_update(asset_name: str, current_version: str = APP_VERSION) -> Opt
     api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
     with httpx.Client(timeout=15.0, follow_redirects=True) as client:
         resp = client.get(api_url, headers={"Accept": "application/vnd.github+json"})
+        if resp.status_code == 404:
+            raise RuntimeError("Release not found (if GitHub repo is Private, make it Public)")
         if resp.status_code != 200:
-            return None
+            raise RuntimeError(f"GitHub API HTTP {resp.status_code}")
         data = resp.json()
 
     latest_tag = str(data.get("tag_name", ""))
