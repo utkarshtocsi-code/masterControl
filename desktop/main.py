@@ -1,13 +1,38 @@
 """NEXUS ADMIN Desktop Console (PySide6 + QWebEngineView)."""
 
 import argparse
+import json
 import os
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QAction
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QInputDialog, QMainWindow, QMessageBox
+
+
+def _config_file() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    d = base / "NexusAdminConsole"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "config.json"
+
+
+def _load_saved_url() -> str:
+    cfg = _config_file()
+    if cfg.exists():
+        try:
+            data = json.loads(cfg.read_text(encoding="utf-8"))
+            if data.get("server_url"):
+                return str(data["server_url"])
+        except Exception:
+            pass
+    return os.environ.get("NEXUS_SERVER_URL", "https://nexus-admin-server-c5ae.onrender.com")
+
+
+def _save_url(url: str) -> None:
+    _config_file().write_text(json.dumps({"server_url": url}, indent=2), encoding="utf-8")
 
 
 class NexusAdminWindow(QMainWindow):
@@ -61,6 +86,7 @@ class NexusAdminWindow(QMainWindow):
         )
         if ok and url.strip():
             self.server_url = url.strip().rstrip("/")
+            _save_url(self.server_url)
             self.webview.load(QUrl(self.server_url))
 
 
@@ -68,7 +94,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="NEXUS ADMIN Desktop Console")
     parser.add_argument(
         "--server",
-        default=os.environ.get("NEXUS_SERVER_URL", "http://127.0.0.1:8443"),
+        default=_load_saved_url(),
         help="NEXUS Management Server URL",
     )
     args, qt_args = parser.parse_known_args()

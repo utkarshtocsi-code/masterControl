@@ -11,7 +11,7 @@ from communication.client import enroll_and_wait
 from core.startup import enable_startup
 from security.storage import AgentStorage
 
-DEFAULT_SERVER_URL = os.environ.get("NEXUS_DEFAULT_SERVER_URL", "https://nexus-server.example.com")
+DEFAULT_SERVER_URL = os.environ.get("NEXUS_DEFAULT_SERVER_URL", "https://nexus-admin-server-c5ae.onrender.com")
 
 
 def launch_setup_wizard(
