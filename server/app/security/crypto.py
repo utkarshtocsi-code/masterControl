@@ -42,13 +42,15 @@ def generate_secure_token(nbytes: int = 32) -> str:
 
 def _get_fernet() -> Fernet:
     settings = get_settings()
-    if settings.fernet_key:
-        key = settings.fernet_key.encode("utf-8")
-    else:
-        # Derive a deterministic dev key from jwt_secret_key if FERNET_KEY not explicitly set
-        digest = hashlib.sha256(settings.jwt_secret_key.encode("utf-8")).digest()
-        key = base64.urlsafe_b64encode(digest)
-    return Fernet(key)
+    raw = (settings.fernet_key or "").strip()
+    if raw:
+        try:
+            return Fernet(raw.encode("utf-8"))
+        except Exception:
+            digest = hashlib.sha256(raw.encode("utf-8")).digest()
+            return Fernet(base64.urlsafe_b64encode(digest))
+    digest = hashlib.sha256(settings.jwt_secret_key.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
 
 
 def encrypt_secret(plaintext: str) -> str:
