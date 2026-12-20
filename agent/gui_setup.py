@@ -20,8 +20,9 @@ def launch_setup_wizard(
 ) -> None:
     root = tk.Tk()
     root.title("NEXUS Device Agent — Authorized Setup")
-    root.geometry("540x520")
-    root.resizable(False, False)
+    root.geometry("580x640")
+    root.minsize(520, 580)
+    root.resizable(True, True)
     root.configure(bg="#0b0f17")
 
     style = ttk.Style()
@@ -135,16 +136,6 @@ def launch_setup_wizard(
     ).pack(anchor="w", pady=(12, 6))
 
     status_var = tk.StringVar(value="Ready to enroll.")
-    tk.Label(
-        root,
-        textvariable=status_var,
-        font=("Segoe UI", 9),
-        fg="#38bdf8",
-        bg=bg,
-        wraplength=490,
-        justify="left",
-    ).pack(anchor="w", padx=24, pady=(6, 6))
-
     btn_enroll = tk.Button(
         root,
         text="Enroll & Request Admin Approval",
@@ -154,10 +145,21 @@ def launch_setup_wizard(
         activebackground="#1d4ed8",
         activeforeground="#ffffff",
         relief="flat",
+        cursor="hand2",
         padx=16,
-        pady=8,
+        pady=10,
     )
-    btn_enroll.pack(fill="x", padx=24, pady=(4, 16))
+    btn_enroll.pack(side="bottom", fill="x", padx=24, pady=(4, 18))
+
+    tk.Label(
+        root,
+        textvariable=status_var,
+        font=("Segoe UI", 9),
+        fg="#38bdf8",
+        bg=bg,
+        wraplength=500,
+        justify="left",
+    ).pack(side="bottom", anchor="w", padx=24, pady=(4, 4))
 
     def start_enroll() -> None:
         server = ent_server.get().strip()
@@ -205,4 +207,5 @@ def launch_setup_wizard(
         threading.Thread(target=worker, daemon=True).start()
 
     btn_enroll.config(command=start_enroll)
+    root.bind("<Return>", lambda _e: start_enroll())
     root.mainloop()
