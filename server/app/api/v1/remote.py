@@ -76,6 +76,8 @@ async def start_remote_session(
     base_url = settings.meshcentral_url.rstrip("/")
     session_url = f"{base_url}/?viewmode=11&node={device.device_uid}" if settings.meshcentral_enabled else ""
 
+    device.auto_remote_enabled = True
+
     # Start live screen stream & notify the remote device user transparently
     await hub.send_to_agent(
         device.id,

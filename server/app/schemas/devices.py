@@ -42,6 +42,7 @@ class DeviceClaimResponse(BaseModel):
 class DeviceUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     description: Optional[str] = Field(default=None, max_length=500)
+    auto_remote_enabled: Optional[bool] = None
 
 
 class DeviceMetricSummary(BaseModel):
@@ -75,6 +76,7 @@ class DeviceResponse(BaseModel):
     registration_status: str
     requires_attention: bool
     attention_reason: str
+    auto_remote_enabled: bool = False
     last_seen_at: Optional[datetime] = None
     approved_at: Optional[datetime] = None
     created_at: datetime

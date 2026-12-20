@@ -24,6 +24,7 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   const [sessions, setSessions] = useState<RemoteSession[]>([]);
   const [activeSession, setActiveSession] = useState<{
     session_uid: string;
+    device_id: number;
     device_name: string;
     engine: string;
     session_url: string;
@@ -35,6 +36,8 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   const [streamStatus, setStreamStatus] = useState("Idle");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [autoState, setAutoState] = useState<Record<number, boolean>>({});
+  const pausedThisVisitRef = useRef(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -54,6 +57,30 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const next: Record<number, boolean> = {};
+    devices.forEach((d) => {
+      next[d.id] = Boolean(d.auto_remote_enabled);
+    });
+    setAutoState(next);
+
+    if (pausedThisVisitRef.current || busy) return;
+    if (activeSession) {
+      const currentDev = devices.find((d) => d.id === activeSession.device_id);
+      if (currentDev && currentDev.status !== "online") {
+        setActiveSession(null);
+      }
+      return;
+    }
+
+    const autoTarget = devices.find(
+      (d) => d.registration_status === "approved" && d.status === "online" && d.auto_remote_enabled
+    );
+    if (autoTarget) {
+      handleStart(autoTarget);
+    }
+  }, [devices]);
 
   useEffect(() => {
     if (!activeSession || activeSession.engine === "meshcentral") return;
@@ -150,6 +177,7 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   };
 
   const handleStart = async (device: Device) => {
+    pausedThisVisitRef.current = false;
     setBusy(true);
     setError("");
     try {
@@ -160,8 +188,10 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
         meshcentral_enabled: boolean;
       }>(`/api/v1/remote/${device.id}/start`, { method: "POST" });
       await loadData();
+      setAutoState((prev) => ({ ...prev, [device.id]: true }));
       setActiveSession({
         session_uid: res.session_uid,
+        device_id: device.id,
         device_name: device.name,
         engine: res.meshcentral_enabled ? "meshcentral" : "nexus_relay",
         session_url: res.session_url,
@@ -173,7 +203,22 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
     }
   };
 
+  const toggleAutoConnect = async (device: Device) => {
+    const nextVal = !(autoState[device.id] ?? device.auto_remote_enabled);
+    setAutoState((prev) => ({ ...prev, [device.id]: nextVal }));
+    try {
+      await apiFetch(`/api/v1/devices/${device.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ auto_remote_enabled: nextVal }),
+      });
+    } catch (e) {
+      setAutoState((prev) => ({ ...prev, [device.id]: !nextVal }));
+      setError(e instanceof Error ? e.message : "Failed to update Auto-Connect");
+    }
+  };
+
   const handleEnd = async (sessionUid: string) => {
+    pausedThisVisitRef.current = true;
     setBusy(true);
     try {
       await apiFetch(`/api/v1/remote/sessions/${sessionUid}/end`, { method: "POST" });
@@ -369,13 +414,26 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
                 </span>
               </div>
             </div>
-            <button
-              disabled={d.status !== "online" || busy}
-              onClick={() => handleStart(d)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
-            >
-              <Play className="h-3.5 w-3.5" /> Connect
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => toggleAutoConnect(d)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium border ${
+                  autoState[d.id]
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-slate-700 bg-slate-900 text-slate-400"
+                }`}
+                title="Automatically resume live view whenever this laptop comes online"
+              >
+                Auto: {autoState[d.id] ? "ON" : "OFF"}
+              </button>
+              <button
+                disabled={d.status !== "online" || busy}
+                onClick={() => handleStart(d)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
+              >
+                <Play className="h-3.5 w-3.5" /> Connect
+              </button>
+            </div>
           </div>
         ))}
       </div>

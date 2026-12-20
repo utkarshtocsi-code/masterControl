@@ -46,7 +46,7 @@ jobs:
           npm ci
           npm run build
           cd ../..
-          pyinstaller --noconfirm --windowed --onefile --name "NexusAdminConsole" --paths agent --paths desktop desktop/main.py
+          pyinstaller --noconfirm --windowed --onefile --name "NexusAdminConsole" --icon desktop/assets/nexus_admin.ico --add-data "desktop/assets;assets" --paths agent --paths desktop desktop/main.py
 
       - name: Generate SHA-256 Checksums
         shell: pwsh

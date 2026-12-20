@@ -98,6 +98,7 @@ def _to_device_response(db: Session, device: Device) -> DeviceResponse:
         registration_status=device.registration_status,
         requires_attention=device.requires_attention,
         attention_reason=device.attention_reason,
+        auto_remote_enabled=bool(device.auto_remote_enabled),
         last_seen_at=device.last_seen_at,
         approved_at=device.approved_at,
         created_at=device.created_at,
@@ -303,6 +304,8 @@ def update_device(
         device.name = payload.name
     if payload.description is not None:
         device.description = payload.description
+    if payload.auto_remote_enabled is not None:
+        device.auto_remote_enabled = payload.auto_remote_enabled
 
     record_audit(
         db,

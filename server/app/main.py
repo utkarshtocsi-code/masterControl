@@ -27,6 +27,7 @@ async def lifespan(_app: FastAPI):
                 "ALTER TABLE device_metrics ALTER COLUMN uptime_seconds TYPE BIGINT",
                 "ALTER TABLE file_transfers ALTER COLUMN file_size TYPE BIGINT",
                 "ALTER TABLE file_transfers ALTER COLUMN bytes_transferred TYPE BIGINT",
+                "ALTER TABLE devices ADD COLUMN IF NOT EXISTS auto_remote_enabled BOOLEAN NOT NULL DEFAULT FALSE",
             ):
                 conn.execute(text(stmt))
     db = SessionLocal()

@@ -1,16 +1,30 @@
-"""NEXUS ADMIN Desktop Console (PySide6 + QWebEngineView)."""
+"""NEXUS ADMIN Native Desktop Console (PySide6 + QWebEngineView + System Tray)."""
 
 import argparse
 import json
 import os
+import platform
+import subprocess
 import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, QUrl, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QInputDialog, QMainWindow, QMessageBox
+from PySide6.QtWidgets import (
+    QApplication,
+    QInputDialog,
+    QLabel,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QProgressBar,
+    QStackedWidget,
+    QSystemTrayIcon,
+    QVBoxLayout,
+    QWidget,
+)
 
 from updater import (
     APP_VERSION,
@@ -18,6 +32,12 @@ from updater import (
     cleanup_old_binary,
     download_and_apply_update,
 )
+
+
+def _resource_path(rel_path: str) -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / rel_path  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent / rel_path
 
 
 def _config_file() -> Path:
@@ -46,17 +66,65 @@ def _save_url(url: str) -> None:
 class NexusAdminWindow(QMainWindow):
     _update_signal = Signal(bool, object)
 
-    def __init__(self, server_url: str) -> None:
+    def __init__(self, server_url: str, app_icon: QIcon) -> None:
         super().__init__()
         self.server_url = server_url.rstrip("/")
-        self.setWindowTitle("NEXUS ADMIN — Centralized Device Management")
-        self.resize(1380, 860)
+        self._force_quit = False
+        self.setWindowTitle("NEXUS ADMIN")
+        self.setWindowIcon(app_icon)
+        self.resize(1400, 880)
 
+        self.stack = QStackedWidget(self)
+        self.setCentralWidget(self.stack)
+
+        # Page 0: Native Loading / Wake-Up Splash
+        splash = QWidget(self)
+        splash.setStyleSheet("background-color: #090b10; color: #f1f5f9;")
+        layout = QVBoxLayout(splash)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        title = QLabel("NEXUS ADMIN")
+        title.setStyleSheet("font-size: 26px; font-weight: 700; color: #60a5fa;")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        sub = QLabel(f"Connecting to {self.server_url} ...")
+        sub.setStyleSheet("font-size: 13px; color: #94a3b8; margin-top: 6px; margin-bottom: 14px;")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._loading_label = sub
+
+        bar = QProgressBar()
+        bar.setRange(0, 0)
+        bar.setFixedWidth(280)
+        bar.setFixedHeight(6)
+        bar.setTextVisible(False)
+        bar.setStyleSheet(
+            "QProgressBar { background: #1e293b; border-radius: 3px; }"
+            "QProgressBar::chunk { background: #3b82f6; border-radius: 3px; }"
+        )
+
+        layout.addWidget(title)
+        layout.addWidget(sub)
+        layout.addWidget(bar, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.stack.addWidget(splash)
+
+        # Page 1: Embedded Admin Console
         self.webview = QWebEngineView(self)
-        self.setCentralWidget(self.webview)
+        self.webview.loadFinished.connect(self._on_load_finished)
+        self.stack.addWidget(self.webview)
+
         self._update_signal.connect(self._on_update_result)
         self._build_menu()
+        self._build_tray(app_icon)
         self.webview.load(QUrl(self.server_url))
+
+    def _on_load_finished(self, ok: bool) -> None:
+        if ok:
+            self.stack.setCurrentIndex(1)
+        else:
+            self._loading_label.setText(
+                f"Unable to reach {self.server_url}. Retrying in 5s... (Use Console -> Change Server URL if needed)"
+            )
+            QTimer.singleShot(5000, lambda: self.webview.load(QUrl(self.server_url)))
 
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("&Console")
@@ -70,11 +138,16 @@ class NexusAdminWindow(QMainWindow):
         act_reload.triggered.connect(self.webview.reload)
         menu.addAction(act_reload)
 
+        if platform.system() == "Windows":
+            act_shortcut = QAction("Create Desktop Shortcut", self)
+            act_shortcut.triggered.connect(self._create_desktop_shortcut)
+            menu.addAction(act_shortcut)
+
         menu.addSeparator()
 
-        act_exit = QAction("Exit", self)
+        act_exit = QAction("Quit NEXUS ADMIN", self)
         act_exit.setShortcut("Ctrl+Q")
-        act_exit.triggered.connect(self.close)
+        act_exit.triggered.connect(self._quit_app)
         menu.addAction(act_exit)
 
         help_menu = self.menuBar().addMenu("&Help")
@@ -93,6 +166,69 @@ class NexusAdminWindow(QMainWindow):
         help_menu.addAction(act_about)
 
         QTimer.singleShot(3000, lambda: self._check_updates(manual=False))
+
+    def _build_tray(self, app_icon: QIcon) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = None
+            return
+        self.tray = QSystemTrayIcon(app_icon, self)
+        self.tray.setToolTip("NEXUS ADMIN Console")
+        tray_menu = QMenu(self)
+        act_show = tray_menu.addAction("Open NEXUS ADMIN")
+        act_show.triggered.connect(self._show_window)
+        act_reload = tray_menu.addAction("Reload")
+        act_reload.triggered.connect(self.webview.reload)
+        tray_menu.addSeparator()
+        act_quit = tray_menu.addAction("Quit")
+        act_quit.triggered.connect(self._quit_app)
+        self.tray.setContextMenu(tray_menu)
+        self.tray.activated.connect(
+            lambda reason: self._show_window()
+            if reason == QSystemTrayIcon.ActivationReason.DoubleClick
+            else None
+        )
+        self.tray.show()
+
+    def _show_window(self) -> None:
+        self.showNormal()
+        self.activateWindow()
+        self.raise_()
+
+    def _quit_app(self) -> None:
+        self._force_quit = True
+        if self.tray:
+            self.tray.hide()
+        QApplication.quit()
+
+    def closeEvent(self, event) -> None:  # type: ignore[override]
+        if not self._force_quit and self.tray and self.tray.isVisible():
+            self.hide()
+            self.tray.showMessage(
+                "NEXUS ADMIN",
+                "Minimized to System Tray. Double-click tray icon to reopen.",
+                QSystemTrayIcon.MessageIcon.Information,
+                2500,
+            )
+            event.ignore()
+        else:
+            event.accept()
+
+    def _create_desktop_shortcut(self) -> None:
+        try:
+            target = sys.executable if getattr(sys, "frozen", False) else str(Path(__file__).resolve())
+            desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+            lnk = desktop / "NEXUS ADMIN.lnk"
+            ico = _resource_path("assets/nexus_admin.ico")
+            ps = (
+                f'$s=(New-Object -COM WScript.Shell).CreateShortcut("{lnk}");'
+                f'$s.TargetPath="{target}";'
+                f'$s.IconLocation="{ico}";'
+                f'$s.Save()'
+            )
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True)
+            QMessageBox.information(self, "Shortcut Created", f"Desktop shortcut created at:\n{lnk}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Shortcut Error", str(exc))
 
     def _check_updates(self, manual: bool = False) -> None:
         def worker() -> None:
@@ -127,7 +263,7 @@ class NexusAdminWindow(QMainWindow):
         if ans == QMessageBox.StandardButton.Yes:
             try:
                 if download_and_apply_update("NexusAdminConsole.exe", url, csum):
-                    QApplication.quit()
+                    self._quit_app()
                 else:
                     QMessageBox.information(
                         self,
@@ -147,6 +283,8 @@ class NexusAdminWindow(QMainWindow):
         if ok and url.strip():
             self.server_url = url.strip().rstrip("/")
             _save_url(self.server_url)
+            self.stack.setCurrentIndex(0)
+            self._loading_label.setText(f"Connecting to {self.server_url} ...")
             self.webview.load(QUrl(self.server_url))
 
 
@@ -162,7 +300,11 @@ def main() -> None:
 
     app = QApplication([sys.argv[0], *qt_args])
     app.setApplicationName("NEXUS ADMIN")
-    window = NexusAdminWindow(args.server)
+    ico_path = _resource_path("assets/nexus_admin.ico")
+    app_icon = QIcon(str(ico_path)) if ico_path.exists() else QIcon()
+    app.setWindowIcon(app_icon)
+
+    window = NexusAdminWindow(args.server, app_icon)
     window.show()
     sys.exit(app.exec())
 

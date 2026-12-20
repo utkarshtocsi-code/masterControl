@@ -121,6 +121,7 @@ class Device(Base):
     )  # pending, approved, rejected, revoked
     requires_attention: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     attention_reason: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    auto_remote_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[Optional[int]] = mapped_column(
         ForeignKey("administrators.id", ondelete="SET NULL"), nullable=True

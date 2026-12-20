@@ -42,6 +42,7 @@ export interface Device {
   registration_status: string;
   requires_attention: boolean;
   attention_reason: string;
+  auto_remote_enabled?: boolean;
   last_seen_at: string | null;
   approved_at: string | null;
   created_at: string;
