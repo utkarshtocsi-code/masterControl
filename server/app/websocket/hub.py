@@ -134,5 +134,16 @@ class ConnectionHub:
             except Exception:
                 pass
 
+    async def forward_screen_bytes(self, device_id: int, frame_bytes: bytes) -> None:
+        async with self._lock:
+            viewers = list(self._remote_viewers.get(device_id, {}).values())
+        if not viewers:
+            return
+        for ws in viewers:
+            try:
+                await ws.send_bytes(frame_bytes)
+            except Exception:
+                pass
+
 
 hub = ConnectionHub()

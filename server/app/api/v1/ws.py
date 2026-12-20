@@ -51,7 +51,15 @@ async def agent_websocket(ws: WebSocket, token: str | None = Query(default=None)
 
     try:
         while True:
-            raw = await ws.receive_text()
+            incoming = await ws.receive()
+            if incoming.get("type") == "websocket.disconnect":
+                break
+            if incoming.get("bytes") is not None:
+                await hub.forward_screen_bytes(device_id, incoming["bytes"])
+                continue
+            raw = incoming.get("text")
+            if raw is None:
+                continue
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
@@ -247,10 +255,20 @@ async def remote_desktop_websocket(
                 event = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            await hub.send_to_agent(
-                device_id,
-                {"type": "remote_input", "session_uid": session_uid, "event": event},
-            )
+            if event.get("type") == "quality":
+                await hub.send_to_agent(
+                    device_id,
+                    {
+                        "type": "remote_quality",
+                        "max_width": int(event.get("max_width", 1920)),
+                        "quality": int(event.get("quality", 82)),
+                    },
+                )
+            else:
+                await hub.send_to_agent(
+                    device_id,
+                    {"type": "remote_input", "session_uid": session_uid, "event": event},
+                )
     except WebSocketDisconnect:
         pass
     finally:

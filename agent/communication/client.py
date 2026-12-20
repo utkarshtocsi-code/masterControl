@@ -131,16 +131,20 @@ async def run_agent_loop(
                         await asyncio.sleep(metrics_interval)
 
                 async def screen_sender():
+                    target_interval = 1.0 / 18.0
                     while True:
                         if remote_ctrl.active:
+                            t0 = time.monotonic()
                             try:
-                                frame = await asyncio.to_thread(remote_ctrl.capture_frame)
-                                await ws.send(json.dumps({"type": "screen_frame", "data": frame}))
+                                jpeg_bytes = await asyncio.to_thread(remote_ctrl.capture_jpeg_bytes)
+                                if jpeg_bytes is not None:
+                                    await ws.send(jpeg_bytes)
                             except Exception:
                                 pass
-                            await asyncio.sleep(0.12)
+                            elapsed = time.monotonic() - t0
+                            await asyncio.sleep(max(0.01, target_interval - elapsed))
                         else:
-                            await asyncio.sleep(0.25)
+                            await asyncio.sleep(0.2)
 
                 sender_task = asyncio.create_task(metrics_sender())
                 screen_task = asyncio.create_task(screen_sender())
@@ -178,6 +182,11 @@ async def run_agent_loop(
                             remote_ctrl.stop()
                             if on_status:
                                 on_status("Connected")
+                        elif mtype == "remote_quality":
+                            remote_ctrl.set_quality(
+                                int(msg.get("max_width", 1920)),
+                                int(msg.get("quality", 82)),
+                            )
                         elif mtype == "remote_input":
                             await asyncio.to_thread(remote_ctrl.apply_input, msg.get("event", {}))
                 finally:

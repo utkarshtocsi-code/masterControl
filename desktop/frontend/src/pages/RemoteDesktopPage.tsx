@@ -1,7 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Maximize2, Monitor, MousePointer, PhoneOff, Play } from "lucide-react";
+import {
+  Expand,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  MousePointer,
+  PhoneOff,
+  Play,
+} from "lucide-react";
 import { apiFetch, getApiBase, getTokens } from "../api/client";
 import { Device, RemoteSession } from "../types/nexus";
+
+type QualityPreset = "hd" | "balanced" | "fast";
+
+const QUALITY_PRESETS: Record<QualityPreset, { label: string; max_width: number; quality: number }> = {
+  hd: { label: "HD Crisp (1080p)", max_width: 1920, quality: 82 },
+  balanced: { label: "Balanced", max_width: 1600, quality: 70 },
+  fast: { label: "Low Bandwidth", max_width: 1280, quality: 55 },
+};
 
 export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   const [sessions, setSessions] = useState<RemoteSession[]>([]);
@@ -12,6 +29,8 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
     session_url: string;
   } | null>(null);
   const [controlEnabled, setControlEnabled] = useState(true);
+  const [theatreMode, setTheatreMode] = useState(false);
+  const [qualityPreset, setQualityPreset] = useState<QualityPreset>("hd");
   const [fps, setFps] = useState(0);
   const [streamStatus, setStreamStatus] = useState("Idle");
   const [error, setError] = useState("");
@@ -47,6 +66,7 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
 
     setStreamStatus("Connecting to live stream...");
     const ws = new WebSocket(wsUrl);
+    ws.binaryType = "blob";
     wsRef.current = ws;
 
     const fpsTimer = setInterval(() => {
@@ -54,12 +74,31 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
       frameCountRef.current = 0;
     }, 1000);
 
-    ws.onopen = () => setStreamStatus("Live Stream Active");
+    ws.onopen = () => {
+      setStreamStatus("Live Stream Active");
+      const preset = QUALITY_PRESETS[qualityPreset];
+      ws.send(JSON.stringify({ type: "quality", ...preset }));
+    };
     ws.onclose = () => setStreamStatus("Disconnected");
     ws.onerror = () => setStreamStatus("Stream error");
 
-    ws.onmessage = (ev) => {
+    ws.onmessage = async (ev) => {
       try {
+        if (ev.data instanceof Blob) {
+          const bitmap = await createImageBitmap(ev.data);
+          const canvas = canvasRef.current;
+          if (canvas) {
+            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+              canvas.width = bitmap.width;
+              canvas.height = bitmap.height;
+            }
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(bitmap, 0, 0);
+            frameCountRef.current += 1;
+          }
+          bitmap.close();
+          return;
+        }
         const msg = JSON.parse(ev.data);
         if (msg.type === "screen_frame" && msg.data?.image_b64) {
           const img = new Image();
@@ -91,6 +130,13 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
   const sendInput = (payload: Record<string, unknown>) => {
     if (!controlEnabled || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
     wsRef.current.send(JSON.stringify(payload));
+  };
+
+  const handleQualityChange = (presetKey: QualityPreset) => {
+    setQualityPreset(presetKey);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "quality", ...QUALITY_PRESETS[presetKey] }));
+    }
   };
 
   const getNormCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -131,7 +177,10 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
     setBusy(true);
     try {
       await apiFetch(`/api/v1/remote/sessions/${sessionUid}/end`, { method: "POST" });
-      if (activeSession?.session_uid === sessionUid) setActiveSession(null);
+      if (activeSession?.session_uid === sessionUid) {
+        setActiveSession(null);
+        setTheatreMode(false);
+      }
       await loadData();
     } finally {
       setBusy(false);
@@ -160,9 +209,13 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
       {activeSession && (
         <div
           ref={containerRef}
-          className="rounded-xl border border-emerald-500/30 bg-[#0b0f17] p-4 space-y-3"
+          className={
+            theatreMode
+              ? "fixed inset-0 z-50 bg-[#05070c] p-3 flex flex-col gap-2"
+              : "rounded-xl border border-emerald-500/30 bg-[#0b0f17] p-4 space-y-3"
+          }
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-3">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-sm font-semibold text-emerald-300">
@@ -175,19 +228,42 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {activeSession.engine !== "meshcentral" && (
                 <>
+                  <select
+                    value={qualityPreset}
+                    onChange={(e) => handleQualityChange(e.target.value as QualityPreset)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200"
+                  >
+                    {Object.entries(QUALITY_PRESETS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     onClick={() => setControlEnabled((c) => !c)}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
-                      controlEnabled
-                        ? "bg-blue-600 text-white"
-                        : "bg-slate-800 text-slate-300"
+                      controlEnabled ? "bg-blue-600 text-white" : "bg-slate-800 text-slate-300"
                     }`}
                   >
                     <MousePointer className="h-3.5 w-3.5" />
                     {controlEnabled ? "Control: ON" : "View Only"}
+                  </button>
+                  <button
+                    onClick={() => setTheatreMode((t) => !t)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    {theatreMode ? (
+                      <>
+                        <Minimize2 className="h-3.5 w-3.5" /> Exit Expand
+                      </>
+                    ) : (
+                      <>
+                        <Expand className="h-3.5 w-3.5" /> Expand Window
+                      </>
+                    )}
                   </button>
                   <button
                     onClick={toggleFullscreen}
@@ -220,17 +296,21 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
             <iframe
               title="MeshCentral Remote Desktop"
               src={activeSession.session_url}
-              className="w-full h-[540px] rounded-lg border border-slate-800 bg-black"
+              className="w-full h-[640px] rounded-lg border border-slate-800 bg-black"
             />
           ) : (
-            <div className="rounded-lg border border-slate-800 bg-black flex items-center justify-center overflow-hidden">
+            <div
+              className={`rounded-lg border border-slate-800 bg-black flex items-center justify-center overflow-hidden ${
+                theatreMode ? "flex-1" : "w-full"
+              }`}
+            >
               <canvas
                 ref={canvasRef}
                 tabIndex={0}
                 onContextMenu={(e) => e.preventDefault()}
                 onMouseMove={(e) => {
                   const now = performance.now();
-                  if (now - lastMoveRef.current < 35) return;
+                  if (now - lastMoveRef.current < 16) return;
                   lastMoveRef.current = now;
                   const { x, y } = getNormCoords(e);
                   sendInput({ type: "move", x, y });
@@ -262,13 +342,12 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
                   e.preventDefault();
                   sendInput({ type: "keyup", key: e.key });
                 }}
-                className="max-w-full max-h-[72vh] w-auto h-auto cursor-crosshair focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className={`w-full h-auto object-contain cursor-crosshair focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+                  theatreMode ? "max-h-[calc(100vh-76px)]" : "max-h-[82vh]"
+                }`}
               />
             </div>
           )}
-          <p className="text-[11px] text-slate-400">
-            Click inside the screen area to focus keyboard &amp; mouse input. The remote laptop user is notified that an authorized session is active.
-          </p>
         </div>
       )}
 
