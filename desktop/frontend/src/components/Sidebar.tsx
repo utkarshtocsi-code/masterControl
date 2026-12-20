@@ -13,6 +13,7 @@ import {
   ScrollText,
   Settings,
   Shield,
+  Smartphone,
   Wrench,
 } from "lucide-react";
 
@@ -20,6 +21,7 @@ export type NavKey =
   | "overview"
   | "devices"
   | "remote"
+  | "mobile"
   | "files"
   | "monitoring"
   | "software-inventory"
@@ -36,6 +38,7 @@ export const NAV_ITEMS: { key: NavKey; label: string; icon: React.ComponentType<
   { key: "overview", label: "Overview", icon: LayoutDashboard },
   { key: "devices", label: "All Devices", icon: Laptop },
   { key: "remote", label: "Remote Desktop", icon: Monitor },
+  { key: "mobile", label: "Mobile & Tablet", icon: Smartphone },
   { key: "files", label: "File Manager", icon: FolderOpen },
   { key: "monitoring", label: "System Monitoring", icon: Activity },
   { key: "software-inventory", label: "Software Inventory", icon: Package },

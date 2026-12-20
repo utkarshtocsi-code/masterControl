@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">NEXUS Android Agent</string>
+    <string name="accessibility_desc">Allows authorized NEXUS ADMIN remote touch, swipe, navigation, and text input when you start a session.</string>
+</resources>

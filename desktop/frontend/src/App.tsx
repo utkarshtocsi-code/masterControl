@@ -8,6 +8,7 @@ import { DevicesPage } from "./pages/DevicesPage";
 import { FileManagerPage } from "./pages/FileManagerPage";
 import { GroupsPage } from "./pages/GroupsPage";
 import { HelpPage } from "./pages/HelpPage";
+import { MobileControlPage } from "./pages/MobileControlPage";
 import { MonitoringPage } from "./pages/MonitoringPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PowerManagementPage } from "./pages/PowerManagementPage";
@@ -225,6 +226,7 @@ export function App() {
           )}
           {activeNav === "devices" && <DevicesPage devices={devices} onRefresh={loadDashboardData} />}
           {activeNav === "remote" && <RemoteDesktopPage devices={devices} />}
+          {activeNav === "mobile" && <MobileControlPage devices={devices} />}
           {activeNav === "files" && <FileManagerPage devices={devices} />}
           {activeNav === "monitoring" && <MonitoringPage devices={devices} />}
           {activeNav === "software-inventory" && <SoftwarePage devices={devices} mode="inventory" />}
