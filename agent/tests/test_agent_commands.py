@@ -57,3 +57,18 @@ def test_startup_command_helper():
 
     cmd = get_agent_launch_command()
     assert "tray" in cmd
+
+
+def test_updater_version_parsing_and_remote_controller():
+    from core.remote_desktop import RemoteDesktopController
+    from core.updater import _parse_version
+
+    assert _parse_version("v1.1.0") > _parse_version("1.0.3")
+    assert _parse_version("v1.0.3") == (1, 0, 3)
+
+    rc = RemoteDesktopController()
+    assert rc.active is False
+    rc.start("sess-123", "admin")
+    assert rc.active is True
+    rc.stop()
+    assert rc.active is False

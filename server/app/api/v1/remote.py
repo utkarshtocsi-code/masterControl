@@ -76,22 +76,17 @@ async def start_remote_session(
     base_url = settings.meshcentral_url.rstrip("/")
     session_url = f"{base_url}/?viewmode=11&node={device.device_uid}" if settings.meshcentral_enabled else ""
 
-    # Notify the remote device user transparently
-    try:
-        await hub.send_command(
-            device.id,
-            "session_banner",
-            {"admin_username": current.username, "state": "started"},
-            timeout=10.0,
-        )
-    except Exception:
-        pass
+    # Start live screen stream & notify the remote device user transparently
+    await hub.send_to_agent(
+        device.id,
+        {"type": "remote_start", "session_uid": session_uid, "admin_username": current.username},
+    )
 
     session = RemoteSession(
         session_uid=session_uid,
         device_id=device.id,
         admin_id=current.id,
-        engine="meshcentral",
+        engine="meshcentral" if settings.meshcentral_enabled else "nexus_relay",
         status="active",
         session_url=session_url,
     )
@@ -103,7 +98,7 @@ async def start_remote_session(
         admin_username=current.username,
         device_id=device.id,
         ip_address=request.client.host if request.client else "",
-        metadata={"session_uid": session_uid, "engine": "meshcentral"},
+        metadata={"session_uid": session_uid, "engine": session.engine},
     )
     create_notification(
         db,
@@ -116,9 +111,10 @@ async def start_remote_session(
     return {
         "session_uid": session_uid,
         "status": "active",
-        "engine": "meshcentral",
+        "engine": session.engine,
         "meshcentral_enabled": settings.meshcentral_enabled,
         "session_url": session_url,
+        "ws_path": f"/ws/remote/{session_uid}",
     }
 
 
@@ -138,15 +134,10 @@ async def end_remote_session(
         session.ended_at = datetime.now(timezone.utc)
         session.termination_reason = f"Terminated by {current.username}"
         if hub.is_device_online(session.device_id):
-            try:
-                await hub.send_command(
-                    session.device_id,
-                    "session_banner",
-                    {"admin_username": current.username, "state": "ended"},
-                    timeout=5.0,
-                )
-            except Exception:
-                pass
+            await hub.send_to_agent(
+                session.device_id,
+                {"type": "remote_stop", "session_uid": session_uid},
+            )
         record_audit(
             db,
             action_type="remote_session_ended",

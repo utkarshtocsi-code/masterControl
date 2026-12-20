@@ -4,12 +4,20 @@ import argparse
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QInputDialog, QMainWindow, QMessageBox
+
+from updater import (
+    APP_VERSION,
+    check_for_update,
+    cleanup_old_binary,
+    download_and_apply_update,
+)
 
 
 def _config_file() -> Path:
@@ -36,6 +44,8 @@ def _save_url(url: str) -> None:
 
 
 class NexusAdminWindow(QMainWindow):
+    _update_signal = Signal(bool, object)
+
     def __init__(self, server_url: str) -> None:
         super().__init__()
         self.server_url = server_url.rstrip("/")
@@ -44,6 +54,7 @@ class NexusAdminWindow(QMainWindow):
 
         self.webview = QWebEngineView(self)
         self.setCentralWidget(self.webview)
+        self._update_signal.connect(self._on_update_result)
         self._build_menu()
         self.webview.load(QUrl(self.server_url))
 
@@ -67,15 +78,64 @@ class NexusAdminWindow(QMainWindow):
         menu.addAction(act_exit)
 
         help_menu = self.menuBar().addMenu("&Help")
+        act_update = QAction("Check for Updates...", self)
+        act_update.triggered.connect(lambda: self._check_updates(manual=True))
+        help_menu.addAction(act_update)
+
         act_about = QAction("About NEXUS ADMIN", self)
         act_about.triggered.connect(
             lambda: QMessageBox.information(
                 self,
                 "About NEXUS ADMIN",
-                "NEXUS ADMIN v1.0.0\nCentralized Authorized Laptop Management Platform",
+                f"NEXUS ADMIN v{APP_VERSION}\nCentralized Authorized Laptop Management Platform",
             )
         )
         help_menu.addAction(act_about)
+
+        QTimer.singleShot(3000, lambda: self._check_updates(manual=False))
+
+    def _check_updates(self, manual: bool = False) -> None:
+        def worker() -> None:
+            try:
+                res = check_for_update("NexusAdminConsole.exe")
+                self._update_signal.emit(manual, res)
+            except Exception as exc:
+                self._update_signal.emit(manual, exc)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_result(self, manual: bool, payload: object) -> None:
+        if isinstance(payload, Exception):
+            if manual:
+                QMessageBox.warning(self, "Update Check Failed", str(payload))
+            return
+        if payload is None:
+            if manual:
+                QMessageBox.information(
+                    self, "Updates", f"You are running the latest version (v{APP_VERSION})."
+                )
+            return
+        ver, url, csum = payload  # type: ignore[misc]
+        self._prompt_install_update(ver, url, csum)
+
+    def _prompt_install_update(self, ver: str, url: str, csum: str | None) -> None:
+        ans = QMessageBox.question(
+            self,
+            "Update Available",
+            f"NEXUS ADMIN v{ver} is available (current: v{APP_VERSION}).\nDownload, verify, and restart now?",
+        )
+        if ans == QMessageBox.StandardButton.Yes:
+            try:
+                if download_and_apply_update("NexusAdminConsole.exe", url, csum):
+                    QApplication.quit()
+                else:
+                    QMessageBox.information(
+                        self,
+                        "Update Info",
+                        "Auto-update applies automatically when running the packaged NexusAdminConsole.exe.",
+                    )
+            except Exception as exc:
+                QMessageBox.critical(self, "Update Failed", str(exc))
 
     def _change_server(self) -> None:
         url, ok = QInputDialog.getText(
@@ -91,6 +151,7 @@ class NexusAdminWindow(QMainWindow):
 
 
 def main() -> None:
+    cleanup_old_binary()
     parser = argparse.ArgumentParser(description="NEXUS ADMIN Desktop Console")
     parser.add_argument(
         "--server",

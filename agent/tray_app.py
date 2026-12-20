@@ -11,6 +11,12 @@ import pystray
 
 from communication.client import run_agent_loop
 from core.startup import disable_startup, enable_startup, is_startup_enabled
+from core.updater import (
+    APP_VERSION,
+    check_for_update,
+    cleanup_old_binary,
+    download_and_apply_update,
+)
 from security.storage import AgentStorage
 
 
@@ -23,6 +29,7 @@ def _create_tray_icon_image(color: str = "#3b82f6") -> Image.Image:
 
 
 def run_tray_agent(storage: AgentStorage, metrics_interval: float = 5.0) -> None:
+    cleanup_old_binary()
     cfg = storage.load_config()
     stop_event = threading.Event()
     status_state = {"text": "Starting..."}
@@ -71,9 +78,37 @@ def run_tray_agent(storage: AgentStorage, metrics_interval: float = 5.0) -> None
         stop_event.set()
         icon.stop()
 
+    def perform_update_check(manual: bool = False) -> None:
+        try:
+            res = check_for_update("NexusDeviceAgent.exe")
+            if not res:
+                if manual:
+                    update_status(f"Up to date (v{APP_VERSION})")
+                return
+            ver, url, csum = res
+            update_status(f"Updating to v{ver}...")
+            applied = download_and_apply_update("NexusDeviceAgent.exe", url, csum, relaunch_args=["tray"])
+            if applied:
+                stop_event.set()
+                ic = icon_ref.get("icon")
+                if ic:
+                    ic.stop()
+        except Exception as exc:
+            if manual:
+                update_status(f"Update error: {exc}")
+
+    def auto_update_loop() -> None:
+        if stop_event.wait(15):
+            return
+        while not stop_event.is_set():
+            perform_update_check(manual=False)
+            if stop_event.wait(6 * 3600):
+                break
+
     menu = pystray.Menu(
         pystray.MenuItem(lambda _i: f"Device: {cfg.get('device_name', 'Unknown')}", None, enabled=False),
         pystray.MenuItem(lambda _i: f"Status: {status_state['text']}", None, enabled=False),
+        pystray.MenuItem(f"Version: v{APP_VERSION}", None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(
             "Run on Windows Startup",
@@ -81,6 +116,7 @@ def run_tray_agent(storage: AgentStorage, metrics_interval: float = 5.0) -> None
             checked=lambda _i: is_startup_enabled(),
         ),
         pystray.MenuItem("Open Permitted Folder", open_allowed_folder),
+        pystray.MenuItem("Check for Updates", lambda _i, _m: threading.Thread(target=perform_update_check, args=(True,), daemon=True).start()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Deregister & Uninstall Agent", uninstall_agent),
         pystray.MenuItem("Exit Tray", quit_agent),
@@ -94,4 +130,5 @@ def run_tray_agent(storage: AgentStorage, metrics_interval: float = 5.0) -> None
     )
     icon_ref["icon"] = icon
     threading.Thread(target=agent_thread, daemon=True).start()
+    threading.Thread(target=auto_update_loop, daemon=True).start()
     icon.run()

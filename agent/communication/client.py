@@ -11,6 +11,7 @@ import httpx
 import websockets
 
 from core.commands import handle_command
+from core.remote_desktop import RemoteDesktopController
 from monitoring.collector import collect_installed_software, collect_metrics, get_system_profile
 from security.storage import AgentStorage
 
@@ -121,17 +122,33 @@ async def run_agent_loop(
                 except Exception as exc:
                     print(f"[NEXUS AGENT] Software inventory warning: {exc}", flush=True)
 
+                remote_ctrl = RemoteDesktopController()
+
                 async def metrics_sender():
                     while True:
                         m = await asyncio.to_thread(collect_metrics)
                         await ws.send(json.dumps({"type": "metrics", "data": m}))
                         await asyncio.sleep(metrics_interval)
 
+                async def screen_sender():
+                    while True:
+                        if remote_ctrl.active:
+                            try:
+                                frame = await asyncio.to_thread(remote_ctrl.capture_frame)
+                                await ws.send(json.dumps({"type": "screen_frame", "data": frame}))
+                            except Exception:
+                                pass
+                            await asyncio.sleep(0.12)
+                        else:
+                            await asyncio.sleep(0.25)
+
                 sender_task = asyncio.create_task(metrics_sender())
+                screen_task = asyncio.create_task(screen_sender())
                 try:
                     async for raw in ws:
                         msg = json.loads(raw)
-                        if msg.get("type") == "command":
+                        mtype = msg.get("type")
+                        if mtype == "command":
                             req_id = msg["request_id"]
                             action = msg["action"]
                             params = msg.get("params", {})
@@ -150,8 +167,23 @@ async def run_agent_loop(
                                     }
                                 )
                             )
+                        elif mtype == "remote_start":
+                            remote_ctrl.start(
+                                str(msg.get("session_uid", "")),
+                                str(msg.get("admin_username", "Administrator")),
+                            )
+                            if on_status:
+                                on_status(f"Remote Session ({msg.get('admin_username', 'Admin')})")
+                        elif mtype == "remote_stop":
+                            remote_ctrl.stop()
+                            if on_status:
+                                on_status("Connected")
+                        elif mtype == "remote_input":
+                            await asyncio.to_thread(remote_ctrl.apply_input, msg.get("event", {}))
                 finally:
+                    remote_ctrl.stop()
                     sender_task.cancel()
+                    screen_task.cancel()
 
         except websockets.InvalidStatus as exc:
             if on_status:

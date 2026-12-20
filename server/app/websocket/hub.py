@@ -11,6 +11,7 @@ class ConnectionHub:
     def __init__(self) -> None:
         self._agent_sockets: Dict[int, WebSocket] = {}
         self._admin_sockets: Set[WebSocket] = set()
+        self._remote_viewers: Dict[int, Dict[str, WebSocket]] = {}
         self._pending_commands: Dict[str, asyncio.Future[Dict[str, Any]]] = {}
         self._lock = asyncio.Lock()
 
@@ -97,6 +98,41 @@ class ConnectionHub:
         future = self._pending_commands.get(request_id)
         if future and not future.done():
             future.set_result(result)
+
+    async def send_to_agent(self, device_id: int, payload: Dict[str, Any]) -> bool:
+        async with self._lock:
+            ws = self._agent_sockets.get(device_id)
+        if not ws:
+            return False
+        try:
+            await ws.send_text(json.dumps(payload))
+            return True
+        except Exception:
+            return False
+
+    async def register_remote_viewer(self, device_id: int, session_uid: str, ws: WebSocket) -> None:
+        async with self._lock:
+            self._remote_viewers.setdefault(device_id, {})[session_uid] = ws
+
+    async def unregister_remote_viewer(self, device_id: int, session_uid: str, ws: WebSocket) -> None:
+        async with self._lock:
+            viewers = self._remote_viewers.get(device_id)
+            if viewers and viewers.get(session_uid) is ws:
+                viewers.pop(session_uid, None)
+                if not viewers:
+                    self._remote_viewers.pop(device_id, None)
+
+    async def forward_screen_frame(self, device_id: int, frame_data: Dict[str, Any]) -> None:
+        async with self._lock:
+            viewers = list(self._remote_viewers.get(device_id, {}).values())
+        if not viewers:
+            return
+        msg = json.dumps({"type": "screen_frame", "data": frame_data})
+        for ws in viewers:
+            try:
+                await ws.send_text(msg)
+            except Exception:
+                pass
 
 
 hub = ConnectionHub()

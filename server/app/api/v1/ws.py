@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 import jwt
 
 from app.database.session import SessionLocal
-from app.models.entities import Administrator, Device, DeviceMetric, SoftwareInventoryItem
+from app.models.entities import Administrator, Device, DeviceMetric, RemoteSession, SoftwareInventoryItem
 from app.security.crypto import decode_access_token
 from app.security.deps import authenticate_device_token
 from app.services.audit_service import create_notification
@@ -149,6 +149,9 @@ async def agent_websocket(ws: WebSocket, token: str | None = Query(default=None)
                 if req_id:
                     hub.resolve_command(req_id, msg.get("result", {}))
 
+            elif msg_type == "screen_frame":
+                await hub.forward_screen_frame(device_id, msg.get("data", {}))
+
     except WebSocketDisconnect:
         pass
     finally:
@@ -201,3 +204,54 @@ async def admin_websocket(ws: WebSocket, token: str | None = Query(default=None)
         pass
     finally:
         await hub.unregister_admin(ws)
+
+
+@router.websocket("/ws/remote/{session_uid}")
+async def remote_desktop_websocket(
+    ws: WebSocket,
+    session_uid: str,
+    token: str | None = Query(default=None),
+):
+    if not token:
+        await ws.close(code=4003, reason="Missing token")
+        return
+    try:
+        payload = decode_access_token(token)
+        admin_id = int(payload["sub"])
+        role = payload.get("role", "")
+        perms = payload.get("perms", [])
+        if role != "super_admin" and "remote:session" not in perms:
+            await ws.close(code=4003, reason="Missing remote:session permission")
+            return
+    except (jwt.PyJWTError, KeyError, ValueError):
+        await ws.close(code=4003, reason="Invalid token")
+        return
+
+    db = SessionLocal()
+    try:
+        admin = db.query(Administrator).filter(Administrator.id == admin_id, Administrator.is_active.is_(True)).first()
+        session = db.query(RemoteSession).filter(RemoteSession.session_uid == session_uid, RemoteSession.status == "active").first()
+        if not admin or not session:
+            await ws.close(code=4004, reason="Active remote session not found")
+            return
+        device_id = session.device_id
+    finally:
+        db.close()
+
+    await ws.accept()
+    await hub.register_remote_viewer(device_id, session_uid, ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                event = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            await hub.send_to_agent(
+                device_id,
+                {"type": "remote_input", "session_uid": session_uid, "event": event},
+            )
+    except WebSocketDisconnect:
+        pass
+    finally:
+        await hub.unregister_remote_viewer(device_id, session_uid, ws)
