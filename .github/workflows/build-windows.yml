@@ -84,8 +84,10 @@ jobs:
         run: |
           gradle assembleRelease
           keytool -genkeypair -v -keystore nexus-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias nexus -storepass nexuspass -keypass nexuspass -dname "CN=NEXUS ADMIN,O=Nexus,C=US"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          "$APKSIGNER" sign --ks nexus-release.jks --ks-pass pass:nexuspass --out NexusAndroidAgent.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks nexus-release.jks --ks-pass pass:nexuspass --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out NexusAndroidAgent.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose NexusAndroidAgent.apk
       - name: Publish Android APK to Release
         uses: softprops/action-gh-release@v2
         with:
