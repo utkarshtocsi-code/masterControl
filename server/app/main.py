@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.api.v1 import admin_ops, auth, control, devices, files, monitoring, remote, software, ws
 from app.core.config import get_settings
@@ -15,6 +16,19 @@ from app.database.session import Base, SessionLocal, engine
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    if not get_settings().is_sqlite:
+        with engine.begin() as conn:
+            for stmt in (
+                "ALTER TABLE devices ALTER COLUMN ram_total_bytes TYPE BIGINT",
+                "ALTER TABLE devices ALTER COLUMN storage_total_bytes TYPE BIGINT",
+                "ALTER TABLE devices ALTER COLUMN storage_available_bytes TYPE BIGINT",
+                "ALTER TABLE device_metrics ALTER COLUMN ram_used_bytes TYPE BIGINT",
+                "ALTER TABLE device_metrics ALTER COLUMN storage_used_bytes TYPE BIGINT",
+                "ALTER TABLE device_metrics ALTER COLUMN uptime_seconds TYPE BIGINT",
+                "ALTER TABLE file_transfers ALTER COLUMN file_size TYPE BIGINT",
+                "ALTER TABLE file_transfers ALTER COLUMN bytes_transferred TYPE BIGINT",
+            ):
+                conn.execute(text(stmt))
     db = SessionLocal()
     try:
         seed_rbac(db)

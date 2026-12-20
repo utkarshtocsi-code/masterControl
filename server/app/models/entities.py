@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -109,9 +110,9 @@ class Device(Base):
     os_version: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     cpu_model: Mapped[str] = mapped_column(String(160), default="", nullable=False)
     cpu_cores: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    ram_total_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    storage_total_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    storage_available_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ram_total_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    storage_total_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    storage_available_bytes: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     network_info_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
     agent_version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="offline", nullable=False, index=True)
@@ -195,13 +196,13 @@ class DeviceMetric(Base):
         ForeignKey("devices.id", ondelete="CASCADE"), nullable=False
     )
     cpu_percent: Mapped[float] = mapped_column(Float, nullable=False)
-    ram_used_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    ram_used_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     ram_percent: Mapped[float] = mapped_column(Float, nullable=False)
-    storage_used_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    storage_used_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
     storage_percent: Mapped[float] = mapped_column(Float, nullable=False)
     net_sent_bps: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     net_recv_bps: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    uptime_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    uptime_seconds: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -241,8 +242,8 @@ class FileTransfer(Base):
     )
     direction: Mapped[str] = mapped_column(String(16), nullable=False)  # upload, download
     remote_path: Mapped[str] = mapped_column(String(500), nullable=False)
-    file_size: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    bytes_transferred: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    file_size: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+    bytes_transferred: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
     error_message: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
