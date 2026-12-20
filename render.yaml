@@ -1,0 +1,23 @@
+databases:
+  - name: nexus-postgres
+    plan: free
+
+services:
+  - type: web
+    name: nexus-admin-server
+    runtime: docker
+    dockerfilePath: ./deployment/docker/Dockerfile.server
+    plan: free
+    envVars:
+      - key: NEXUS_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nexus-postgres
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: FERNET_KEY
+        generateValue: true
+      - key: ENROLLMENT_CODE
+        sync: false

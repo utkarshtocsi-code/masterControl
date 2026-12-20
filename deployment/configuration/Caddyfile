@@ -1,0 +1,9 @@
+# Replace nexus.example.com with your internal or public DNS name
+nexus.example.com {
+    reverse_proxy nexus-server:8443
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+    }
+}

@@ -1,0 +1,9 @@
+psutil>=6.1.0
+httpx>=0.28.0
+websockets>=14.0
+cryptography>=44.0.0
+pydantic>=2.10.0
+pystray>=0.19.5
+pillow>=11.0.0
+pywin32>=308; platform_system == "Windows"
+pytest>=8.3.0

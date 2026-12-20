@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nexus_admin
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASS}
+    volumes:
+      - nexus_pgdata:/var/lib/postgresql/data
+
+  nexus-server:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.server
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    environment:
+      NEXUS_ENV: production
+      DATABASE_URL: postgresql+psycopg://nexus:${POSTGRES_PASSWORD:-CHANGE_ME_DB_PASS}@postgres:5432/nexus_admin
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      FERNET_KEY: ${FERNET_KEY}
+      MESHCENTRAL_ENABLED: ${MESHCENTRAL_ENABLED:-false}
+      MESHCENTRAL_URL: ${MESHCENTRAL_URL:-https://localhost:4430}
+    ports:
+      - "127.0.0.1:8443:8443"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - nexus-server
+    ports:
+      - "443:443"
+    volumes:
+      - ../configuration/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  nexus_pgdata:
+  caddy_data:

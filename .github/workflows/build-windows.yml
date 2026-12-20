@@ -1,0 +1,63 @@
+name: Build & Release NEXUS Windows Executables
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -r server/requirements.txt -r agent/requirements.txt
+          pytest server/tests/ agent/tests/ -v
+
+  build-windows:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build NexusDeviceAgent.exe
+        run: |
+          pip install -r agent/requirements.txt pyinstaller
+          pyinstaller --noconfirm --windowed --onefile --name "NexusDeviceAgent" --paths agent agent/main.py
+
+      - name: Build NexusAdminConsole.exe
+        run: |
+          pip install -r desktop/requirements.txt
+          cd desktop/frontend
+          npm ci
+          npm run build
+          cd ../..
+          pyinstaller --noconfirm --windowed --onefile --name "NexusAdminConsole" desktop/main.py
+
+      - name: Generate SHA-256 Checksums
+        shell: pwsh
+        run: |
+          Get-FileHash dist/NexusDeviceAgent.exe, dist/NexusAdminConsole.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-File dist/checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name == 'main' && 'v1.0.0' || github.ref_name }}
+          files: |
+            dist/NexusDeviceAgent.exe
+            dist/NexusAdminConsole.exe
+            dist/checksums.txt

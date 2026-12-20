@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NEXUS ADMIN — Authorized Device Agent Download</title>
+    <style>
+      :root {
+        --bg: #07090f;
+        --panel: #0e131f;
+        --border: #1e293b;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+        --green: #10b981;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at top, #111b33 0%, var(--bg) 55%);
+        color: var(--text);
+        min-height: 100vh;
+        line-height: 1.6;
+      }
+      .container { max-width: 980px; margin: 0 auto; padding: 48px 24px; }
+      .nav {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 64px;
+      }
+      .brand { font-weight: 800; font-size: 18px; letter-spacing: 0.04em; display: flex; align-items: center; gap: 10px; }
+      .badge {
+        font-size: 11px; font-weight: 600; color: #93c5fd;
+        background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3);
+        padding: 4px 10px; border-radius: 999px;
+      }
+      .hero { text-align: center; max-width: 700px; margin: 0 auto 56px; }
+      .hero h1 { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 16px; }
+      .hero p { font-size: 17px; color: var(--muted); margin-bottom: 28px; }
+      .cta-group { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+      .btn-primary {
+        display: inline-flex; align-items: center; gap: 10px;
+        background: var(--accent); color: #fff; text-decoration: none;
+        padding: 14px 26px; border-radius: 10px; font-weight: 600; font-size: 15px;
+        transition: background 0.15s ease;
+      }
+      .btn-primary:hover { background: var(--accent-hover); }
+      .btn-secondary {
+        display: inline-flex; align-items: center; gap: 8px;
+        background: var(--panel); color: var(--text); text-decoration: none;
+        border: 1px solid var(--border); padding: 14px 22px; border-radius: 10px;
+        font-weight: 500; font-size: 14px;
+      }
+      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin-bottom: 40px; }
+      .card {
+        background: var(--panel); border: 1px solid var(--border);
+        border-radius: 14px; padding: 22px;
+      }
+      .step-num {
+        width: 28px; height: 28px; border-radius: 8px;
+        background: rgba(59, 130, 246, 0.18); color: #60a5fa;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 13px; margin-bottom: 12px;
+      }
+      .card h3 { font-size: 16px; margin-bottom: 6px; }
+      .card p { font-size: 13.5px; color: var(--muted); }
+      .trust {
+        background: rgba(16, 185, 129, 0.06);
+        border: 1px solid rgba(16, 185, 129, 0.25);
+        border-radius: 14px; padding: 24px;
+      }
+      .trust h2 { font-size: 16px; color: #34d399; margin-bottom: 10px; }
+      .trust ul { padding-left: 20px; font-size: 13.5px; color: #cbd5e1; }
+      .trust li { margin-bottom: 6px; }
+      footer { text-align: center; margin-top: 56px; font-size: 12.5px; color: #64748b; }
+      code { background: #1e293b; padding: 2px 6px; border-radius: 5px; font-size: 12px; color: #93c5fd; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <nav class="nav">
+        <div class="brand">
+          <span>NEXUS ADMIN</span>
+          <span class="badge">Windows 10 / 11</span>
+        </div>
+        <span class="badge">v1.0.0 · Authorized Agent</span>
+      </nav>
+
+      <section class="hero">
+        <h1>Connect Your Laptop to NEXUS ADMIN</h1>
+        <p>
+          Download the official, transparent NEXUS Device Agent to enroll your Windows laptop for authorized IT support, health monitoring, and remote management from anywhere.
+        </p>
+        <div class="cta-group">
+          <a
+            id="download-btn"
+            class="btn-primary"
+            href="https://github.com/utkarshtocsi-code/masterControl/releases/latest/download/NexusDeviceAgent.exe"
+          >
+            Download NexusDeviceAgent.exe
+          </a>
+          <a
+            id="releases-btn"
+            class="btn-secondary"
+            href="https://github.com/utkarshtocsi-code/masterControl/releases"
+            target="_blank"
+            rel="noreferrer"
+          >
+            View All Releases &amp; Checksums
+          </a>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3>Run the Setup Wizard</h3>
+          <p>
+            Double-click <code>NexusDeviceAgent.exe</code>. Review the permissions notice and keep <strong>Run on Windows Startup</strong> enabled so you never need to reinstall.
+          </p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3>Enter Server &amp; Code</h3>
+          <p>
+            Enter your Administrator's <strong>Management Server URL</strong> (HTTPS) and <strong>Organization Enrollment Code</strong>, then click <em>Enroll</em>.
+          </p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3>Admin Approval &amp; Sync</h3>
+          <p>
+            Once your Administrator approves the request, the agent automatically connects over encrypted WebSockets whenever your laptop has internet access.
+          </p>
+        </div>
+      </section>
+
+      <section class="trust">
+        <h2>Transparency &amp; Security Guarantees</h2>
+        <ul>
+          <li><strong>Visible &amp; Identifiable:</strong> Runs visibly in your Windows System Tray and Windows Startup Apps.</li>
+          <li><strong>Explicit Consent:</strong> Never installs silently; requires your approval and Administrator authorization.</li>
+          <li><strong>Encrypted Everywhere:</strong> Uses outbound HTTPS/WSS (TLS) and Windows DPAPI credential protection.</li>
+          <li><strong>Clean Uninstall:</strong> Right-click the System Tray icon and select <em>Deregister &amp; Uninstall Agent</em> anytime.</li>
+        </ul>
+      </section>
+
+      <footer>
+        NEXUS ADMIN · Centralized Authorized Laptop Management Platform
+      </footer>
+    </div>
+  </body>
+</html>
