@@ -57,7 +57,7 @@ def launch_setup_wizard(
         "• This agent is visible in your System Tray and Windows Startup Apps.\n"
         "• Only administrator-approved actions (telemetry, permitted folder files, software, power) are allowed.\n"
         "• You can deregister and uninstall anytime from the System Tray.",
-        font=("Segoe UI", 8.5),
+        font=("Segoe UI", 9),
         fg="#cbd5e1",
         bg=card,
         justify="left",
@@ -70,7 +70,7 @@ def launch_setup_wizard(
         tk.Label(form, text=label, font=("Segoe UI", 9, "bold"), fg=fg, bg=bg).pack(anchor="w", pady=(6, 2))
         ent = tk.Entry(
             form,
-            font=("Segoe UI", 9.5),
+            font=("Segoe UI", 10),
             bg="#0f172a",
             fg="#ffffff",
             insertbackground="#ffffff",
@@ -93,7 +93,7 @@ def launch_setup_wizard(
     default_pub = os.environ.get("PUBLIC", r"C:\Users\Public")
     ent_path = tk.Entry(
         path_row,
-        font=("Segoe UI", 9.5),
+        font=("Segoe UI", 10),
         bg="#0f172a",
         fg="#ffffff",
         insertbackground="#ffffff",
