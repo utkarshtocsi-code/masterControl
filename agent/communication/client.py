@@ -131,7 +131,7 @@ async def run_agent_loop(
                         await asyncio.sleep(metrics_interval)
 
                 async def screen_sender():
-                    target_interval = 1.0 / 18.0
+                    target_interval = 1.0 / 14.0
                     while True:
                         if remote_ctrl.active:
                             t0 = time.monotonic()
@@ -139,8 +139,8 @@ async def run_agent_loop(
                                 jpeg_bytes = await asyncio.to_thread(remote_ctrl.capture_jpeg_bytes)
                                 if jpeg_bytes is not None:
                                     await ws.send(jpeg_bytes)
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                print(f"[NEXUS AGENT] Screen send warning: {exc}", flush=True)
                             elapsed = time.monotonic() - t0
                             await asyncio.sleep(max(0.01, target_interval - elapsed))
                         else:

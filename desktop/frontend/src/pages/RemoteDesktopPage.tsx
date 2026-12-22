@@ -19,9 +19,9 @@ import { Device, RemoteSession } from "../types/nexus";
 type QualityPreset = "hd" | "balanced" | "fast";
 
 const QUALITY_PRESETS: Record<QualityPreset, { label: string; max_width: number; quality: number }> = {
-  hd: { label: "HD Crisp (1080p)", max_width: 1920, quality: 82 },
-  balanced: { label: "Balanced", max_width: 1600, quality: 70 },
-  fast: { label: "Low Bandwidth", max_width: 1280, quality: 55 },
+  balanced: { label: "Smooth Crisp (1440p)", max_width: 1440, quality: 72 },
+  hd: { label: "HD Ultra (1080p+)", max_width: 1920, quality: 82 },
+  fast: { label: "Low Bandwidth", max_width: 1024, quality: 55 },
 };
 
 export function RemoteDesktopPage({
@@ -46,7 +46,7 @@ export function RemoteDesktopPage({
   } | null>(null);
   const [controlEnabled, setControlEnabled] = useState(true);
   const [theatreMode, setTheatreMode] = useState(false);
-  const [qualityPreset, setQualityPreset] = useState<QualityPreset>("hd");
+  const [qualityPreset, setQualityPreset] = useState<QualityPreset>("balanced");
   const [fps, setFps] = useState(0);
   const [streamStatus, setStreamStatus] = useState("Idle");
   const [error, setError] = useState("");
@@ -135,18 +135,35 @@ export function RemoteDesktopPage({
       ws.onmessage = async (ev) => {
         try {
           if (ev.data instanceof Blob) {
-            const bitmap = await createImageBitmap(ev.data);
-            const canvas = canvasRef.current;
-            if (canvas) {
-              if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-                canvas.width = bitmap.width;
-                canvas.height = bitmap.height;
+            try {
+              const bitmap = await createImageBitmap(ev.data);
+              const canvas = canvasRef.current;
+              if (canvas) {
+                if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                  canvas.width = bitmap.width;
+                  canvas.height = bitmap.height;
+                }
+                canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+                frameCountRef.current += 1;
               }
-              const ctx = canvas.getContext("2d");
-              ctx?.drawImage(bitmap, 0, 0);
-              frameCountRef.current += 1;
+              bitmap.close();
+            } catch {
+              const url = URL.createObjectURL(ev.data);
+              const img = new Image();
+              img.onload = () => {
+                const canvas = canvasRef.current;
+                if (canvas) {
+                  if (canvas.width !== img.width || canvas.height !== img.height) {
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                  }
+                  canvas.getContext("2d")?.drawImage(img, 0, 0);
+                  frameCountRef.current += 1;
+                }
+                URL.revokeObjectURL(url);
+              };
+              img.src = url;
             }
-            bitmap.close();
             return;
           }
           const msg = JSON.parse(ev.data);
@@ -172,8 +189,12 @@ export function RemoteDesktopPage({
     };
 
     const fpsTimer = setInterval(() => {
-      setFps(frameCountRef.current);
+      const currentFps = frameCountRef.current;
+      setFps(currentFps);
       frameCountRef.current = 0;
+      if (currentFps === 0 && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "request_keyframe" }));
+      }
     }, 1000);
 
     openStream();

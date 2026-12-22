@@ -122,6 +122,9 @@ class ConnectionHub:
                 if not viewers:
                     self._remote_viewers.pop(device_id, None)
 
+    def has_remote_viewers(self, device_id: int) -> bool:
+        return bool(self._remote_viewers.get(device_id))
+
     async def forward_screen_frame(self, device_id: int, frame_data: Dict[str, Any]) -> None:
         async with self._lock:
             viewers = list(self._remote_viewers.get(device_id, {}).values())

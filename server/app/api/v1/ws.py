@@ -48,6 +48,11 @@ async def agent_websocket(ws: WebSocket, token: str | None = Query(default=None)
     await ws.accept()
     await hub.register_agent(device_id, ws)
     await hub.broadcast_to_admins("device_online", {"device_id": device_id, "name": device_name})
+    if hub.has_remote_viewers(device_id):
+        await hub.send_to_agent(
+            device_id,
+            {"type": "remote_start", "session_uid": "resume", "admin_username": "Admin"},
+        )
 
     try:
         while True:
@@ -236,6 +241,7 @@ async def remote_desktop_websocket(
         return
 
     db = SessionLocal()
+    admin_username = "Admin"
     try:
         admin = db.query(Administrator).filter(Administrator.id == admin_id, Administrator.is_active.is_(True)).first()
         session = db.query(RemoteSession).filter(RemoteSession.session_uid == session_uid, RemoteSession.status == "active").first()
@@ -243,11 +249,16 @@ async def remote_desktop_websocket(
             await ws.close(code=4004, reason="Active remote session not found")
             return
         device_id = session.device_id
+        admin_username = admin.username
     finally:
         db.close()
 
     await ws.accept()
     await hub.register_remote_viewer(device_id, session_uid, ws)
+    await hub.send_to_agent(
+        device_id,
+        {"type": "remote_start", "session_uid": session_uid, "admin_username": admin_username},
+    )
     try:
         while True:
             raw = await ws.receive_text()
@@ -255,13 +266,18 @@ async def remote_desktop_websocket(
                 event = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if event.get("type") == "quality":
+            if event.get("type") == "request_keyframe":
+                await hub.send_to_agent(
+                    device_id,
+                    {"type": "remote_start", "session_uid": session_uid, "admin_username": admin_username},
+                )
+            elif event.get("type") == "quality":
                 await hub.send_to_agent(
                     device_id,
                     {
                         "type": "remote_quality",
-                        "max_width": int(event.get("max_width", 1920)),
-                        "quality": int(event.get("quality", 82)),
+                        "max_width": int(event.get("max_width", 1440)),
+                        "quality": int(event.get("quality", 72)),
                     },
                 )
             else:
@@ -273,3 +289,5 @@ async def remote_desktop_websocket(
         pass
     finally:
         await hub.unregister_remote_viewer(device_id, session_uid, ws)
+        if not hub.has_remote_viewers(device_id):
+            await hub.send_to_agent(device_id, {"type": "remote_stop", "session_uid": session_uid})

@@ -57,8 +57,8 @@ class RemoteDesktopController:
         self.active = False
         self.session_uid: str = ""
         self.admin_username: str = ""
-        self.max_width: int = 1920
-        self.quality: int = 82
+        self.max_width: int = 1440
+        self.quality: int = 72
         self._lock = threading.Lock()
         self._mouse = MouseController()
         self._keyboard = KeyboardController()
