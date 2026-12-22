@@ -35,21 +35,43 @@ export class ApiError extends Error {
   }
 }
 
-async function refreshAccessToken(): Promise<boolean> {
+let refreshInFlight: Promise<boolean> | null = null;
+
+export async function refreshAccessToken(): Promise<boolean> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
   const { refresh } = getTokens();
-  if (!refresh) return false;
-  const resp = await fetch(`${getApiBase()}/api/v1/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refresh }),
-  });
-  if (!resp.ok) {
+  if (!refresh) {
     clearTokens();
+    window.dispatchEvent(new CustomEvent("nexus-auth-expired"));
     return false;
   }
-  const data = await resp.json();
-  saveTokens(data.access_token, data.refresh_token);
-  return true;
+
+  refreshInFlight = (async () => {
+    try {
+      const resp = await fetch(`${getApiBase()}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refresh }),
+      });
+      if (!resp.ok) {
+        clearTokens();
+        window.dispatchEvent(new CustomEvent("nexus-auth-expired"));
+        return false;
+      }
+      const data = await resp.json();
+      saveTokens(data.access_token, data.refresh_token);
+      window.dispatchEvent(new CustomEvent("nexus-token-refreshed"));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
 }
 
 export async function apiFetch<T>(
@@ -57,7 +79,14 @@ export async function apiFetch<T>(
   options: RequestInit = {},
   retry = true
 ): Promise<T> {
-  const { access } = getTokens();
+  let { access } = getTokens();
+  if (!access && getTokens().refresh && retry) {
+    const ok = await refreshAccessToken();
+    if (ok) {
+      access = getTokens().access;
+    }
+  }
+
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");

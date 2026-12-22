@@ -71,6 +71,9 @@ export function App() {
 
   useEffect(() => {
     loadProfile();
+    const onExpired = () => setProfile(null);
+    window.addEventListener("nexus-auth-expired", onExpired);
+    return () => window.removeEventListener("nexus-auth-expired", onExpired);
   }, [loadProfile]);
 
   useEffect(() => {
@@ -78,20 +81,30 @@ export function App() {
     loadDashboardData();
     const timer = setInterval(loadDashboardData, 15000);
 
-    const { access } = getTokens();
-    const base = getApiBase() || window.location.origin;
-    const wsUrl = `${base.replace(/^http/, "ws")}/ws/admin?token=${encodeURIComponent(access || "")}`;
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(wsUrl);
-      ws.onmessage = () => {
-        loadDashboardData();
-      };
-    } catch {
-      // fallback to polling
-    }
+    let closedByCleanup = false;
+    const connectWs = () => {
+      if (closedByCleanup) return;
+      const { access } = getTokens();
+      if (!access) return;
+      const base = getApiBase() || window.location.origin;
+      const wsUrl = `${base.replace(/^http/, "ws")}/ws/admin?token=${encodeURIComponent(access)}`;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = () => loadDashboardData();
+        ws.onclose = () => {
+          if (!closedByCleanup) {
+            setTimeout(connectWs, 5000);
+          }
+        };
+      } catch {
+        // fallback to polling
+      }
+    };
+    connectWs();
 
     return () => {
+      closedByCleanup = true;
       clearInterval(timer);
       ws?.close();
     };
@@ -225,7 +238,9 @@ export function App() {
             />
           )}
           {activeNav === "devices" && <DevicesPage devices={devices} onRefresh={loadDashboardData} />}
-          {activeNav === "remote" && <RemoteDesktopPage devices={devices} />}
+          {activeNav === "remote" && (
+            <RemoteDesktopPage devices={devices} onNavigate={setActiveNav} />
+          )}
           {activeNav === "mobile" && <MobileControlPage devices={devices} />}
           {activeNav === "files" && <FileManagerPage devices={devices} />}
           {activeNav === "monitoring" && <MonitoringPage devices={devices} />}

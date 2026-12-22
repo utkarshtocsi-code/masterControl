@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Cpu,
   Expand,
   ExternalLink,
+  FolderOpen,
   Maximize2,
   Minimize2,
   Monitor,
   MousePointer,
   PhoneOff,
   Play,
+  Search,
 } from "lucide-react";
-import { apiFetch, getApiBase, getTokens } from "../api/client";
+import { apiFetch, getApiBase, getTokens, refreshAccessToken } from "../api/client";
+import { NavKey } from "../components/Sidebar";
 import { Device, RemoteSession } from "../types/nexus";
 
 type QualityPreset = "hd" | "balanced" | "fast";
@@ -20,7 +24,18 @@ const QUALITY_PRESETS: Record<QualityPreset, { label: string; max_width: number;
   fast: { label: "Low Bandwidth", max_width: 1280, quality: 55 },
 };
 
-export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
+export function RemoteDesktopPage({
+  devices,
+  onNavigate,
+}: {
+  devices: Device[];
+  onNavigate?: (nav: NavKey) => void;
+}) {
+  const laptopDevices = devices.filter(
+    (d) => d.registration_status === "approved" && d.os_name.toLowerCase() !== "android"
+  );
+
+  const [search, setSearch] = useState("");
   const [sessions, setSessions] = useState<RemoteSession[]>([]);
   const [activeSession, setActiveSession] = useState<{
     session_uid: string;
@@ -60,96 +75,113 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
 
   useEffect(() => {
     const next: Record<number, boolean> = {};
-    devices.forEach((d) => {
+    laptopDevices.forEach((d) => {
       next[d.id] = Boolean(d.auto_remote_enabled);
     });
     setAutoState(next);
 
     if (pausedThisVisitRef.current || busy) return;
     if (activeSession) {
-      const currentDev = devices.find((d) => d.id === activeSession.device_id);
+      const currentDev = laptopDevices.find((d) => d.id === activeSession.device_id);
       if (currentDev && currentDev.status !== "online") {
         setActiveSession(null);
       }
       return;
     }
 
-    const autoTarget = devices.find(
-      (d) => d.registration_status === "approved" && d.status === "online" && d.auto_remote_enabled
+    const autoTarget = laptopDevices.find(
+      (d) => d.status === "online" && d.auto_remote_enabled
     );
     if (autoTarget) {
-      handleStart(autoTarget);
+      handleSwitchOrStart(autoTarget);
     }
   }, [devices]);
 
   useEffect(() => {
     if (!activeSession || activeSession.engine === "meshcentral") return;
 
-    const { access } = getTokens();
-    const base = getApiBase() || window.location.origin;
-    const wsUrl = `${base.replace(/^http/, "ws")}/ws/remote/${activeSession.session_uid}?token=${encodeURIComponent(
-      access || ""
-    )}`;
+    let cancelled = false;
+    let ws: WebSocket | null = null;
 
-    setStreamStatus("Connecting to live stream...");
-    const ws = new WebSocket(wsUrl);
-    ws.binaryType = "blob";
-    wsRef.current = ws;
+    const openStream = async () => {
+      let { access } = getTokens();
+      if (!access) {
+        await refreshAccessToken();
+        access = getTokens().access;
+      }
+      if (cancelled || !access) return;
+
+      const base = getApiBase() || window.location.origin;
+      const wsUrl = `${base.replace(/^http/, "ws")}/ws/remote/${activeSession.session_uid}?token=${encodeURIComponent(
+        access
+      )}`;
+
+      setStreamStatus("Connecting to live stream...");
+      ws = new WebSocket(wsUrl);
+      ws.binaryType = "blob";
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setStreamStatus("Live Stream Active");
+        ws?.send(JSON.stringify({ type: "quality", ...QUALITY_PRESETS[qualityPreset] }));
+      };
+      ws.onclose = () => {
+        if (!cancelled) setStreamStatus("Disconnected");
+      };
+      ws.onerror = () => {
+        if (!cancelled) setStreamStatus("Stream error");
+      };
+
+      ws.onmessage = async (ev) => {
+        try {
+          if (ev.data instanceof Blob) {
+            const bitmap = await createImageBitmap(ev.data);
+            const canvas = canvasRef.current;
+            if (canvas) {
+              if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                canvas.width = bitmap.width;
+                canvas.height = bitmap.height;
+              }
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(bitmap, 0, 0);
+              frameCountRef.current += 1;
+            }
+            bitmap.close();
+            return;
+          }
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "screen_frame" && msg.data?.image_b64) {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = canvasRef.current;
+              if (!canvas) return;
+              if (canvas.width !== img.width || canvas.height !== img.height) {
+                canvas.width = img.width;
+                canvas.height = img.height;
+              }
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(img, 0, 0);
+              frameCountRef.current += 1;
+            };
+            img.src = `data:image/jpeg;base64,${msg.data.image_b64}`;
+          }
+        } catch {
+          // ignore
+        }
+      };
+    };
 
     const fpsTimer = setInterval(() => {
       setFps(frameCountRef.current);
       frameCountRef.current = 0;
     }, 1000);
 
-    ws.onopen = () => {
-      setStreamStatus("Live Stream Active");
-      const preset = QUALITY_PRESETS[qualityPreset];
-      ws.send(JSON.stringify({ type: "quality", ...preset }));
-    };
-    ws.onclose = () => setStreamStatus("Disconnected");
-    ws.onerror = () => setStreamStatus("Stream error");
-
-    ws.onmessage = async (ev) => {
-      try {
-        if (ev.data instanceof Blob) {
-          const bitmap = await createImageBitmap(ev.data);
-          const canvas = canvasRef.current;
-          if (canvas) {
-            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-              canvas.width = bitmap.width;
-              canvas.height = bitmap.height;
-            }
-            const ctx = canvas.getContext("2d");
-            ctx?.drawImage(bitmap, 0, 0);
-            frameCountRef.current += 1;
-          }
-          bitmap.close();
-          return;
-        }
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "screen_frame" && msg.data?.image_b64) {
-          const img = new Image();
-          img.onload = () => {
-            const canvas = canvasRef.current;
-            if (!canvas) return;
-            if (canvas.width !== img.width || canvas.height !== img.height) {
-              canvas.width = img.width;
-              canvas.height = img.height;
-            }
-            const ctx = canvas.getContext("2d");
-            ctx?.drawImage(img, 0, 0);
-            frameCountRef.current += 1;
-          };
-          img.src = `data:image/jpeg;base64,${msg.data.image_b64}`;
-        }
-      } catch {
-        // ignore malformed frame
-      }
-    };
+    openStream();
 
     return () => {
+      cancelled = true;
       clearInterval(fpsTimer);
-      ws.close();
+      ws?.close();
       wsRef.current = null;
     };
   }, [activeSession]);
@@ -176,11 +208,19 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
     };
   };
 
-  const handleStart = async (device: Device) => {
+  const handleSwitchOrStart = async (device: Device) => {
+    if (device.status !== "online") return;
+    if (activeSession?.device_id === device.id) return;
+
     pausedThisVisitRef.current = false;
     setBusy(true);
     setError("");
     try {
+      if (activeSession) {
+        await apiFetch(`/api/v1/remote/sessions/${activeSession.session_uid}/end`, {
+          method: "POST",
+        }).catch(() => {});
+      }
       const res = await apiFetch<{
         session_uid: string;
         engine: string;
@@ -241,13 +281,61 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
     }
   };
 
-  const onlineDevices = devices.filter((d) => d.registration_status === "approved");
+  const filteredDevices = laptopDevices.filter(
+    (d) =>
+      !search ||
+      d.name.toLowerCase().includes(search.toLowerCase()) ||
+      d.hostname.toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
           {error}
+        </div>
+      )}
+
+      {/* 1-Click Multi-Laptop Switcher Bar */}
+      {laptopDevices.length > 0 && (
+        <div className="rounded-xl border border-slate-800 bg-[#10141d] p-3 flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px]">
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Find laptop..."
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 pl-8 pr-2.5 py-1.5 text-xs text-slate-200 focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div className="h-5 w-px bg-slate-800 hidden sm:block" />
+          <div className="flex flex-wrap items-center gap-1.5 flex-1">
+            {filteredDevices.map((d) => {
+              const isSelected = activeSession?.device_id === d.id;
+              const isOnline = d.status === "online";
+              return (
+                <button
+                  key={d.id}
+                  disabled={!isOnline || busy}
+                  onClick={() => handleSwitchOrStart(d)}
+                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border ${
+                    isSelected
+                      ? "border-blue-500 bg-blue-600/20 text-blue-300"
+                      : isOnline
+                      ? "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-600"
+                      : "border-slate-800/60 bg-slate-950/60 text-slate-500 cursor-not-allowed"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      isOnline ? "bg-emerald-400" : "bg-slate-600"
+                    }`}
+                  />
+                  {d.name}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -274,6 +362,22 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {onNavigate && !theatreMode && (
+                <>
+                  <button
+                    onClick={() => onNavigate("files")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" /> Files
+                  </button>
+                  <button
+                    onClick={() => onNavigate("tasks")}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                  >
+                    <Cpu className="h-3.5 w-3.5" /> Tasks
+                  </button>
+                </>
+              )}
               {activeSession.engine !== "meshcentral" && (
                 <>
                   <select
@@ -397,7 +501,7 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {onlineDevices.map((d) => (
+        {filteredDevices.map((d) => (
           <div
             key={d.id}
             className="rounded-xl border border-slate-800 bg-[#10141d] p-4 flex items-center justify-between"
@@ -412,6 +516,11 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
                 <span className={d.status === "online" ? "text-emerald-400" : "text-slate-500"}>
                   {d.status}
                 </span>
+                {d.latest_metric && d.status === "online" && (
+                  <span className="ml-2 text-slate-400">
+                    CPU {d.latest_metric.cpu_percent}% · RAM {d.latest_metric.ram_percent}%
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -428,7 +537,7 @@ export function RemoteDesktopPage({ devices }: { devices: Device[] }) {
               </button>
               <button
                 disabled={d.status !== "online" || busy}
-                onClick={() => handleStart(d)}
+                onClick={() => handleSwitchOrStart(d)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-40"
               >
                 <Play className="h-3.5 w-3.5" /> Connect
