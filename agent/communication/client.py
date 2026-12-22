@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import socket
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
@@ -100,6 +101,7 @@ async def run_agent_loop(
     allowed_paths: List[str] = cfg.get("allowed_paths") or [os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"))]
 
     backoff = 2.0
+    use_ipv4 = True
     while not (stop_event and stop_event.is_set()):
         try:
             if on_status:
@@ -107,6 +109,8 @@ async def run_agent_loop(
             async with websockets.connect(
                 ws_url,
                 additional_headers={"Authorization": f"Bearer {token}"},
+                family=socket.AF_INET if use_ipv4 else socket.AF_UNSPEC,
+                open_timeout=45,
                 ping_interval=20,
                 ping_timeout=20,
             ) as ws:
@@ -200,6 +204,7 @@ async def run_agent_loop(
             print(f"[NEXUS AGENT] Connection rejected ({exc}). Check if credentials were revoked.", flush=True)
             await asyncio.sleep(backoff)
         except Exception as exc:
+            use_ipv4 = not use_ipv4
             if on_status:
                 on_status(f"Reconnecting ({backoff:.0f}s)")
             print(f"[NEXUS AGENT] Disconnected ({exc}). Reconnecting in {backoff:.0f}s...", flush=True)

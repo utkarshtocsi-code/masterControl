@@ -11,7 +11,7 @@ from typing import Optional, Tuple
 
 import httpx
 
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.5.2"
 GITHUB_REPO = os.environ.get("NEXUS_GITHUB_REPO", "utkarshtocsi-code/masterControl")
 
 
