@@ -30,6 +30,8 @@ desktop/frontend/.vite/
 *.pem
 *.key
 *.crt
+*.exe
+deployment/scripts/current_tunnel_url.txt
 agent_config.json
 agent_secret.dat
 
